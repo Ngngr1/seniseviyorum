@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>El ele, kar altında</title>
+<style>
+html,body{margin:0;height:100%;background:#03050d;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#box{position:relative}
+canvas{display:block;background:#03050d}
+#title{position:absolute;left:0;text-align:center;color:#ffcddc;font-family:Georgia,"Palatino Linotype",serif;font-style:italic;text-shadow:0 0 18px rgba(255,120,170,.7);pointer-events:none;opacity:0}
+#title small{display:block;font-family:system-ui,sans-serif;font-style:normal;color:#bec9eb;text-shadow:none;margin-top:.25em}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe0ff;font-size:20px;letter-spacing:.04em;text-align:center;line-height:1.7;pointer-events:none;text-shadow:0 0 14px #000}
+#bm,#br{display:none;position:fixed;top:12px;z-index:5;background:rgba(10,18,40,.6);color:#cfe0ff;border:1px solid rgba(160,190,255,.35);border-radius:20px;padding:7px 14px;font:13px system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(6px)}
+#bm{right:12px}#br{right:100px}
+</style></head><body>
+<div id="wrap"><div id="box"><canvas id="c"></canvas>
+<div id="title">El ele, kar altında<small>her dilde seni seviyorum · in every language · 113 dil</small></div>
+<div id="hint">♪ müzikli başlamak için dokun<br><span style="opacity:.6;font-size:15px">SPACE duraklat · R baştan · M ses</span></div></div></div>
+<button id="bm">♪ açık</button><button id="br">⟲ baştan</button>
+<script>
+(() => {
+"use strict";
+const W = 810, H = 1440, CELL = 12, GW = 67, GH = 120, OX = 3, OY = 0, FONT_PX = 15, LEVELS = 24;
+const INTRO = 4.0, LOOP = 16.0;
+const CAM_D = 6.9, FOCAL = 1850, PITCH = 0.14, CENTER_Y = 1.45, SCREEN_CY = H * 0.5;
+const CP = Math.cos(PITCH), SP = Math.sin(PITCH);
+const WCH = CELL / (FOCAL / CAM_D) * 0.82;
+const LIGHT = (() => { const v = [-0.5, 0.7, -0.5], l = Math.hypot(...v); return v.map(x => x / l); })();
+const GAIT = 1.6, OMEGA = 2 * Math.PI / GAIT, SPEED = 1.5, SPAN = SPEED * LOOP, LATTICE = 0.12, NLAT = Math.round(SPAN / LATTICE);
+const TAU = Math.PI * 2;
+
+// ---------- materials & text
+const MAT_DEF = {"skin": [".:o0O", 9.0, [[40, 18, 20], [150, 80, 70], [225, 150, 125], [250, 195, 165], [255, 228, 208]]], "coatG": ["·:+*", 0.12, [[40, 6, 14], [150, 16, 44], [225, 45, 80], [255, 110, 140], [255, 190, 205], [255, 240, 244]]], "coatB": ["·:+*", 0.12, [[14, 28, 60], [45, 90, 160], [85, 140, 225], [140, 190, 255], [200, 228, 255], [245, 250, 255]]], "hair": [":;=#%", 9.0, [[25, 10, 6], [80, 35, 18], [140, 70, 35], [200, 120, 70], [240, 180, 120]]], "hatG": [" ·:+", 0.15, [[60, 40, 45], [170, 130, 135], [235, 200, 205], [255, 235, 238], [255, 250, 250]]], "hatB": [" ·:+", 0.15, [[35, 5, 10], [100, 15, 30], [170, 35, 55], [225, 80, 95], [255, 150, 160]]], "scarfG": [" ·:+", 0.15, [[50, 50, 70], [150, 150, 185], [215, 215, 240], [245, 245, 255], [255, 255, 255]]], "scarfB": [" ·:+", 0.15, [[50, 35, 5], [150, 105, 15], [225, 170, 40], [250, 210, 100], [255, 240, 190]]], "pants": [".:;=", 9.0, [[20, 26, 44], [55, 68, 105], [95, 112, 160], [140, 160, 205], [190, 205, 235]]], "boots": [".:;=", 9.0, [[40, 22, 16], [95, 58, 40], [150, 98, 66], [205, 146, 100], [240, 190, 140]]], "pine": [".:^A*", 9.0, [[6, 30, 26], [20, 80, 62], [45, 135, 100], [95, 190, 145], [170, 230, 200]]], "snowcap": [".·o*@", 9.0, [[40, 60, 95], [120, 150, 200], [190, 215, 245], [235, 245, 255], [255, 255, 255]]], "snow": [" .·:+*", 9.0, [[10, 18, 40], [40, 70, 120], [90, 130, 185], [160, 190, 225], [225, 238, 255], [255, 255, 255]]], "snowwarm": [" .·:+*", 9.0, [[20, 14, 20], [110, 70, 60], [215, 150, 95], [255, 205, 140], [255, 240, 200]]], "lamp": ["oO0@", 9.0, [[120, 70, 10], [255, 190, 70], [255, 225, 140], [255, 245, 200], [255, 255, 255]]], "flake": ["·∙*+", 9.0, [[100, 125, 170], [170, 195, 235], [225, 238, 255], [255, 255, 255]]], "iron": [".:|!", 9.0, [[40, 34, 40], [95, 85, 95], [150, 135, 145], [210, 195, 200]]], "pom": ["·o0@", 9.0, [[120, 120, 140], [210, 210, 230], [255, 255, 255], [255, 255, 255]]]}, LANGS = [["Turkish", "Seni seviyorum"], ["English", "I love you"], ["Spanish", "Te amo"], ["French", "Je t'aime"], ["German", "Ich liebe dich"], ["Italian", "Ti amo"], ["Portuguese", "Eu te amo"], ["Russian", "Я тебя люблю"], ["Japanese", "愛してる"], ["Korean", "사랑해"], ["Chinese", "我爱你"], ["Arabic", "أحبك"], ["Hindi", "मैं तुमसे प्यार करता हूँ"], ["Greek", "Σ' αγαπώ"], ["Swedish", "Jag älskar dig"], ["Norwegian", "Jeg elsker deg"], ["Danish", "Jeg elsker dig"], ["Finnish", "Minä rakastan sinua"], ["Hebrew", "אני אוהב אותך"], ["Persian", "دوستت دارم"], ["Indonesian", "Aku cinta kamu"], ["Vietnamese", "Anh yêu em"], ["Thai", "ฉันรักคุณ"], ["Tagalog", "Mahal kita"], ["Irish", "Is breá liom thú"], ["Icelandic", "Ég elska þig"], ["Azerbaijani", "Mən səni sevirəm"], ["Georgian", "მიყვარხარ"], ["Armenian", "Ես քեզ սիրում եմ"], ["Bengali", "আমি তোমাকে ভালোবাসি"], ["Swahili", "Nakupenda"], ["Dutch", "Ik hou van jou"], ["Polish", "Kocham cię"], ["Ukrainian", "Я тебе кохаю"], ["Czech", "Miluji tě"], ["Slovak", "Ľúbim ťa"], ["Hungarian", "Szeretlek"], ["Romanian", "Te iubesc"], ["Catalan", "T'estimo"], ["Basque", "Maite zaitut"], ["Galician", "Quérote"], ["Welsh", "Rwy'n dy garu di"], ["Scottish Gaelic", "Tha gaol agam ort"], ["Breton", "Da garout a ran"], ["Latin", "Te amo"], ["Esperanto", "Mi amas vin"], ["Albanian", "Të dua"], ["Croatian", "Volim te"], ["Serbian", "Волим те"], ["Bulgarian", "Обичам те"], ["Macedonian", "Те сакам"], ["Slovenian", "Ljubim te"], ["Lithuanian", "Aš tave myliu"], ["Latvian", "Es tevi mīlu"], ["Estonian", "Ma armastan sind"], ["Belarusian", "Я цябе кахаю"], ["Maltese", "Inħobbok"], ["Luxembourgish", "Ech hunn dech gär"], ["Frisian", "Ik hâld fan dy"], ["Faroese", "Eg elski teg"], ["Corsican", "Ti tengu caru"], ["Yiddish", "איך האב דיך ליב"], ["Kazakh", "Мен сені жақсы көремін"], ["Uzbek", "Men seni sevaman"], ["Kyrgyz", "Мен сени сүйөм"], ["Turkmen", "Men seni söýýärin"], ["Tatar", "Мин сине яратам"], ["Tajik", "Ман туро дӯст медорам"], ["Mongolian", "Би чамд хайртай"], ["Kurdish", "Ez ji te hez dikim"], ["Pashto", "زه تا سره مینه لرم"], ["Urdu", "میں تم سے محبت کرتا ہوں"], ["Punjabi", "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ"], ["Gujarati", "હું તને પ્રેમ કરું છું"], ["Marathi", "मी तुझ्यावर प्रेम करतो"], ["Nepali", "म तिमीलाई माया गर्छु"], ["Tamil", "நான் உன்னை காதலிக்கிறேன்"], ["Telugu", "నేను నిన్ను ప్రేమిస్తున్నాను"], ["Kannada", "ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ"], ["Malayalam", "ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു"], ["Sinhala", "මම ඔයාට ආදරෙයි"], ["Burmese", "ချစ်တယ်"], ["Khmer", "ខ្ញុំស្រលាញ់អ្នក"], ["Lao", "ຂ້ອຍຮັກເຈົ້າ"], ["Cantonese", "我愛你"], ["Malay", "Saya cintakan awak"], ["Javanese", "Aku tresna marang kowe"], ["Sundanese", "Abdi bogoh ka anjeun"], ["Cebuano", "Gihigugma tika"], ["Hawaiian", "Aloha au iā ʻoe"], ["Maori", "Aroha ahau ki a koe"], ["Samoan", "Ou te alofa ia te oe"], ["Tongan", "ʻOfa atu"], ["Fijian", "Au domoni iko"], ["Malagasy", "Tiako ianao"], ["Zulu", "Ngiyakuthanda"], ["Xhosa", "Ndiyakuthanda"], ["Afrikaans", "Ek is lief vir jou"], ["Amharic", "እወድሻለሁ"], ["Somali", "Waan ku jeclahay"], ["Yoruba", "Mo nifẹ rẹ"], ["Igbo", "A hụrụ m gị n'anya"], ["Hausa", "Ina son ka"], ["Shona", "Ndinokuda"], ["Kinyarwanda", "Ndagukunda"], ["Lingala", "Nalingi yo"], ["Wolof", "Dama la nob"], ["Sesotho", "Ke a o rata"], ["Tswana", "Ke a go rata"], ["Quechua", "Munakuyki"], ["Guarani", "Rohayhu"], ["Haitian Creole", "Mwen renmen ou"], ["Greenlandic", "Asavakkit"]];
+const MATS = Object.keys(MAT_DEF), M = {}; MATS.forEach((n, i) => M[n] = i);
+const RAMPS = MATS.map(n => Array.from(MAT_DEF[n][0]));
+const TEXTFROM = MATS.map(n => MAT_DEF[n][1]);
+const NL = LANGS.length;
+const CHARS = Array.from(new Set(LANGS.flatMap(l => Array.from(l[1])).filter(c => c !== " "))).sort();
+const CHAR_ID = new Map(CHARS.map((c, i) => [c, i]));
+const PHRASE_IDS = LANGS.map(l => Array.from(l[1] + "   ").map(c => CHAR_ID.has(c) ? CHAR_ID.get(c) : -1));
+const textId = (lang, pos) => { const ph = PHRASE_IDS[((lang % NL) + NL) % NL]; return ph[((pos % ph.length) + ph.length) % ph.length]; };
+function palette(stops) {
+  const out = [];
+  for (let k = 0; k < LEVELS; k++) {
+    const x = k / (LEVELS - 1) * (stops.length - 1), i = Math.min(Math.floor(x), stops.length - 2), f = x - i;
+    out.push(`rgb(${[0, 1, 2].map(c => Math.trunc(stops[i][c] * (1 - f) + stops[i + 1][c] * f)).join(",")})`);
+  }
+  return out;
+}
+const PAL = MATS.map(n => palette(MAT_DEF[n][2]));
+
+// ---------- helpers
+const smooth = x => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); };
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const hash2 = (i, j) => { let h = Math.imul(i, 73856093) ^ Math.imul(j, 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); h = h ^ (h >>> 16); return (h & 0xFFFF) / 65535; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1e-9; return [v[0] / l, v[1] / l, v[2] / l]; };
+const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function boxBlur(src, w, h, r) {
+  const k = 2 * r + 1, pw = w + 2 * r, ph = h + 2 * r, S = new Float64Array((pw + 1) * (ph + 1));
+  for (let y = 0; y < ph; y++) {
+    let row = 0;
+    for (let x = 0; x < pw; x++) {
+      const sx = clamp(x - r, 0, w - 1), sy = clamp(y - r, 0, h - 1);
+      row += src[sy * w + sx];
+      S[(y + 1) * (pw + 1) + x + 1] = S[y * (pw + 1) + x + 1] + row;
+    }
+  }
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    out[y * w + x] = (S[(y + k) * (pw + 1) + x + k] - S[y * (pw + 1) + x + k] - S[(y + k) * (pw + 1) + x] + S[y * (pw + 1) + x]) / (k * k);
+  }
+  return out;
+}
+
+// ---------- geometry
+const ZAX = [0, 0, 1], XAX = [1, 0, 0];
+const ell = u => Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2));
+
+class Lathe {
+  constructor(nu, nv, prof, mat, obj, text, matfn) {
+    this.nu = nu; this.nv = nv; this.n = nu * nv;
+    this.u = new Float32Array(nu).map((_, i) => 0.012 + 0.976 * i / (nu - 1));
+    this.prof = Float32Array.from(this.u, prof);
+    this.cs = new Float32Array(nv); this.sn = new Float32Array(nv); this.th = new Float32Array(nv);
+    for (let j = 0; j < nv; j++) { this.th[j] = TAU * j / nv; this.cs[j] = Math.cos(this.th[j]); this.sn[j] = Math.sin(this.th[j]); }
+    this.mat = new Uint8Array(this.n); this.obj = new Int16Array(this.n).fill(obj); this.ch = new Int16Array(this.n).fill(-1);
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      this.mat[i * nv + j] = matfn ? matfn(this.u[i], this.th[j]) : (typeof mat === "string" ? M[mat] : mat);
+    }
+    if (text) {
+      const [Ln, Rn, off] = text;
+      for (let i = 0; i < nu; i++) {
+        const row = Math.floor(this.u[i] * Ln / (WCH * 1.25)), lang = (row * 7 + off) % NL;
+        for (let j = 0; j < nv; j++) {
+          const col = Math.floor(this.th[j] * (Rn * this.prof[i]) / WCH);
+          this.ch[i * nv + j] = textId(lang, col + 5 * lang);
+        }
+      }
+    }
+  }
+  build(p0, p1, R, e1, e2, rsc, S) {
+    e1 = e1 === undefined ? 1 : e1; e2 = e2 === undefined ? 1 : e2; rsc = rsc === undefined ? 1 : rsc;
+    const ax = sub3(p1, p0), L = Math.hypot(...ax) + 1e-9, a = mul3(ax, 1 / L);
+    const r = Math.abs(dot3(a, ZAX)) < 0.9 ? ZAX : XAX;
+    const b1 = norm(cross(a, r)), b2 = cross(a, b1);
+    const { nu, nv } = this, off = S.n, P = S.P;
+    for (let i = 0; i < nu; i++) {
+      const u = this.u[i], rad = R * this.prof[i] * rsc;
+      const cx = p0[0] + ax[0] * u, cy = p0[1] + ax[1] * u, cz = p0[2] + ax[2] * u;
+      for (let j = 0; j < nv; j++) {
+        const A = e1 * this.cs[j] * rad, B = e2 * this.sn[j] * rad, k = (off + i * nv + j) * 3;
+        P[k] = cx + A * b1[0] + B * b2[0]; P[k + 1] = cy + A * b1[1] + B * b2[1]; P[k + 2] = cz + A * b1[2] + B * b2[2];
+      }
+    }
+    S.normals(off, nu, nv, true);
+    S.attrs(this.mat, this.obj, this.ch, this.n, 1);
+  }
+}
+class Ribbon {
+  constructor(nu, nv, mat, obj) {
+    this.nu = nu; this.nv = nv; this.n = nu * nv;
+    this.mat = new Uint8Array(this.n).fill(M[mat]); this.obj = new Int16Array(this.n).fill(obj); this.ch = new Int16Array(this.n).fill(-1);
+  }
+  build(c, wv, width, S) {
+    const { nu, nv } = this, off = S.n, P = S.P;
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const v = -1 + 2 * j / (nv - 1), k = (off + i * nv + j) * 3;
+      P[k] = c[i][0] + wv[0] * v * width[i]; P[k + 1] = c[i][1] + wv[1] * v * width[i]; P[k + 2] = c[i][2] + wv[2] * v * width[i];
+    }
+    S.normals(off, nu, nv, false);
+    S.attrs(this.mat, this.obj, this.ch, this.n, 1);
+  }
+}
+class SceneBuf {
+  constructor(cap) { this.cap = cap; this.P = new Float32Array(cap * 3); this.N = new Float32Array(cap * 3);
+    this.mat = new Uint8Array(cap); this.obj = new Int16Array(cap); this.ch = new Int16Array(cap); this.lum = new Float32Array(cap); this.n = 0; }
+  reset() { this.n = 0; }
+  normals(off, nu, nv, periodic) {
+    const { P, N } = this;
+    for (let i = 0; i < nu; i++) {
+      const i0 = Math.max(i - 1, 0), i1 = Math.min(i + 1, nu - 1);
+      for (let j = 0; j < nv; j++) {
+        let j0, j1;
+        if (periodic) { j0 = (j + nv - 1) % nv; j1 = (j + 1) % nv; } else { j0 = Math.max(j - 1, 0); j1 = Math.min(j + 1, nv - 1); }
+        const a = (off + i1 * nv + j) * 3, b = (off + i0 * nv + j) * 3, c = (off + i * nv + j1) * 3, d = (off + i * nv + j0) * 3;
+        const ux = P[a] - P[b], uy = P[a + 1] - P[b + 1], uz = P[a + 2] - P[b + 2];
+        const vx = P[c] - P[d], vy = P[c + 1] - P[d + 1], vz = P[c + 2] - P[d + 2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const l = Math.hypot(nx, ny, nz) || 1e-9, k = (off + i * nv + j) * 3;
+        N[k] = nx / l; N[k + 1] = ny / l; N[k + 2] = nz / l;
+      }
+    }
+  }
+  attrs(mat, obj, ch, n, lum) { this.mat.set(mat, this.n); this.obj.set(obj, this.n); this.ch.set(ch, this.n); this.lum.fill(lum, this.n, this.n + n); this.n += n; }
+}
+
+function twoBone(S, T, l1, l2, pole) {
+  const dv = sub3(T, S), dist = Math.hypot(...dv), u = mul3(dv, 1 / Math.max(dist, 1e-9));
+  const d = Math.min(dist, l1 + l2 - 1e-3), a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(l1 * l1 - a * a, 0));
+  const pp = norm(sub3(pole, mul3(u, dot3(pole, u))));
+  return [add3(add3(S, mul3(u, a)), mul3(pp, h)), add3(S, mul3(u, d))];
+}
+
+// ---------- people
+const SPECS = {
+  girl: { H: 2.62, z0: -0.58, skirt: true, coat: "coatG", hat: "hatG", cuff: "scarfG", scarf: "scarfG", glove: "pom", pants: "pants", boots: "boots", hair: true, outer: -1 },
+  boy: { H: 2.95, z0: 0.58, skirt: false, coat: "coatB", hat: "hatB", cuff: "hatB", scarf: "scarfB", glove: "pants", pants: "pants", boots: "boots", hair: false, outer: 1 },
+};
+const LEG = 0.245;
+class Person {
+  constructor(name, idx) {
+    const s = SPECS[name]; this.s = s; this.H = s.H; const H = s.H, o = idx * 40, off = 3 + idx * 37;
+    this.A = SPEED * GAIT / (4 * (2 * LEG) * H);
+    const neck = u => 1 - 0.5 * smooth((u - 0.9) / 0.1);
+    const prof = s.skirt ? u => (1.38 - 0.42 * smooth(u / 0.55) + 0.08 * smooth((u - 0.55) / 0.35)) * neck(u)
+                         : u => (0.93 + 0.10 * Math.sin(Math.PI * clamp(u * 1.1, 0, 1))) * neck(u);
+    this.coat = new Lathe(s.skirt ? 52 : 44, 60, prof, s.coat, o + 1, [s.skirt ? 0.58 * H : 0.40 * H, 0.108 * H, off]);
+    this.thigh = new Lathe(12, 16, u => 1 - 0.22 * u, s.pants, o + 2);
+    this.shin = new Lathe(12, 14, u => 0.95 - 0.30 * u, s.pants, o + 3);
+    this.foot = new Lathe(12, 16, u => Math.pow(ell(u), 0.8), s.boots, o + 4);
+    this.up = new Lathe(12, 14, u => 1 - 0.18 * u, s.coat, o + 5, [0.165 * H, 0.04 * H, off + 9]);
+    this.fo = new Lathe(12, 14, u => 0.95 - 0.14 * u, s.coat, o + 6, [0.155 * H, 0.036 * H, off + 13]);
+    this.hand = new Lathe(8, 12, ell, s.glove, o + 7);
+    this.head = new Lathe(20, 28, ell, "skin", o + 8);
+    this.nose = new Lathe(6, 8, ell, "skin", o + 9);
+    this.dome = new Lathe(16, 28, u => Math.sqrt(Math.max(0, 1 - Math.pow(u, 2.2))), s.hat, o + 10, [0.1 * H, 0.077 * H, off + 21]);
+    this.cuff = new Lathe(8, 28, u => 1 + 0.06 * Math.sin(Math.PI * u), s.cuff, o + 11, [0.04 * H, 0.08 * H, off + 25]);
+    this.pom = new Lathe(8, 12, ell, "pom", o + 12);
+    this.neck = new Lathe(10, 26, u => 1 + 0.18 * Math.sin(Math.PI * u), s.scarf, o + 13, [0.07 * H, 0.062 * H, off + 31]);
+    this.tail = new Ribbon(18, 5, s.scarf, o + 14);
+    const hp = u => Math.pow(Math.sin(Math.PI * Math.pow(u, 0.6)), 0.8);
+    this.hair = new Lathe(s.hair ? 14 : 8, s.hair ? 20 : 14, hp, "hair", o + 15);
+    this.strands = s.hair ? [0, 1, 2, 3, 4].map(k => new Ribbon(16, 3, "hair", o + 16 + k)) : [];
+  }
+  build(tg, hand, S) {
+    const s = this.s, H = this.H, w = OMEGA * tg, z0 = s.z0, out = s.outer;
+    const legs = []; let reachMax = 0;
+    for (const [zs, ph] of [[-1, 0], [1, Math.PI]]) {
+      const f = w + ph, th = this.A * Math.sin(f), k = 0.10 + 0.80 * Math.pow(Math.max(0, Math.cos(f)), 1.4);
+      legs.push([zs, th, k]);
+      reachMax = Math.max(reachMax, LEG * H * Math.cos(th) + LEG * H * Math.cos(th - k));
+    }
+    const hipY = reachMax + 0.045 * H;
+    for (const [zs, th, k] of legs) {
+      const hip = [0, hipY, z0 + zs * 0.052 * H];
+      const knee = add3(hip, [LEG * H * Math.sin(th), -LEG * H * Math.cos(th), 0]);
+      const ank = add3(knee, [LEG * H * Math.sin(th - k), -LEG * H * Math.cos(th - k), 0]);
+      this.thigh.build(hip, knee, 0.056 * H, 1, 1, 1, S);
+      this.shin.build(knee, ank, 0.040 * H, 1, 1, 1, S);
+      const al = 0.55 * k - 0.45 * th, d = [Math.cos(al), -Math.sin(al), 0];
+      this.foot.build(add3(sub3(ank, mul3(d, 0.045 * H)), [0, -0.008 * H, 0]), add3(add3(ank, mul3(d, 0.115 * H)), [0, -0.012 * H, 0]), 0.038 * H, 0.78, 1, 1, S);
+    }
+    const sh = [0.025 * H, hipY + 0.295 * H, z0 + 0.008 * H * Math.sin(w)];
+    if (s.skirt) {
+      const hem = 0.33 * H + 0.012 * H * Math.sin(2 * w);
+      this.coat.build([-0.025 * H * Math.sin(w + 0.4), hem, z0], add3(sh, [0, 0.012 * H, 0]), 0.108 * H, 0.78, 1, 1 + 0.06 * Math.sin(2 * w + 0.8), S);
+    } else this.coat.build([0, hipY - 0.07 * H, z0], add3(sh, [0, 0.012 * H, 0]), 0.108 * H, 0.74, 1, 1, S);
+    const sy = add3(sh, [0, -0.022 * H, 0]), lu = 0.165 * H, lf = 0.155 * H;
+    const So = add3(sy, [0, 0, out * 0.12 * H]), Si = add3(sy, [0, 0, -out * 0.12 * H]);
+    const a1 = -0.30 * Math.sin(w) * (out < 0 ? 1 : -1);
+    const E = add3(So, [lu * Math.sin(a1), -lu * Math.cos(a1), lu * 0.012 * out]);
+    const a2 = a1 + 0.5, Wr = add3(E, [lf * Math.sin(a2), -lf * Math.cos(a2), lf * 0.01 * out]);
+    const [Ei, Wi] = twoBone(Si, hand, lu, lf, [-0.35, -1.0, 0.45 * out]);
+    for (const [S_, E_, W_] of [[So, E, Wr], [Si, Ei, Wi]]) {
+      this.up.build(S_, E_, 0.042 * H, 1, 1, 1, S);
+      this.fo.build(E_, W_, 0.037 * H, 1, 1, 1, S);
+      const d = norm(sub3(W_, E_));
+      this.hand.build(sub3(W_, mul3(d, 0.012 * H)), add3(W_, mul3(d, 0.058 * H)), 0.033 * H, 0.8, 1, 1, S);
+    }
+    const hc = add3(sh, [0.03 * H + 0.008 * H * Math.sin(2 * w), 0.118 * H + 0.006 * H * Math.cos(2 * w), 0]);
+    this.head.build(sub3(hc, [0, 0.088 * H, 0]), add3(hc, [0, 0.088 * H, 0]), 0.076 * H, 1, 0.93, 1, S);
+    this.nose.build(add3(hc, [0.058 * H, -0.012 * H, 0]), add3(hc, [0.092 * H, -0.024 * H, 0]), 0.012 * H, 1, 1, 1, S);
+    this.dome.build(add3(hc, [-0.004 * H, 0.030 * H, 0]), add3(hc, [-0.022 * H, 0.130 * H, 0]), 0.079 * H, 1, 1, 1, S);
+    this.cuff.build(add3(hc, [0, 0.012 * H, 0]), add3(hc, [0.002 * H, 0.054 * H, 0]), 0.081 * H, 1, 1, 1, S);
+    const pt = add3(hc, [-0.026 * H + 0.012 * H * Math.sin(2 * w - 1), 0.150 * H, 0]);
+    this.pom.build(sub3(pt, [0, 0.03 * H, 0]), add3(pt, [0, 0.03 * H, 0]), 0.030 * H, 1, 1, 1, S);
+    const nk = add3(sh, [0.004 * H, 0, 0]);
+    this.neck.build(add3(nk, [0, 0.006 * H, 0]), add3(nk, [0.006 * H, 0.080 * H, 0]), 0.064 * H, 0.96, 1, 1, S);
+    const nu = this.tail.nu, cen = [], wd = [];
+    for (let i = 0; i < nu; i++) {
+      const u = i / (nu - 1), fl = 0.10 * H * u * u * (1 + 0.55 * Math.sin(2 * w - 5 * u));
+      cen.push([nk[0] - 0.045 * H - 0.055 * H * u - fl, nk[1] + 0.035 * H - 0.24 * H * u + 0.012 * H * Math.sin(2 * w - 4 * u),
+        nk[2] + 0.04 * H * out + 0.02 * H * u * Math.sin(w - 3 * u)]);
+      wd.push(0.04 * H * (0.9 + 0.3 * u));
+    }
+    this.tail.build(cen, [0, 0, 1], wd, S);
+    if (s.hair) {
+      const lag = 0.05 * H * Math.sin(2 * w - 0.9);
+      this.hair.build(add3(hc, [-0.03 * H, 0.03 * H, 0]), add3(hc, [-0.058 * H - lag, -0.215 * H, 0]), 0.068 * H, 0.85, 1, 1, S);
+      this.strands.forEach((rb, j) => {
+        const al = (j - 2) * 0.34, o0 = add3(hc, [-0.06 * H * Math.cos(al), -0.02 * H, 0.072 * H * Math.sin(al)]);
+        const c2 = [], w2 = [];
+        for (let i = 0; i < rb.nu; i++) {
+          const u2 = i / (rb.nu - 1);
+          c2.push([o0[0] - 0.03 * H * u2 - 0.10 * H * u2 * u2 * (1 + 0.8 * Math.sin(2 * w - 2 * u2 - j * 0.4)),
+            o0[1] - 0.27 * H * u2 + 0.01 * H * Math.sin(2 * w + u2 * 3 + j), o0[2] + 0.04 * H * Math.sin(al) * u2]);
+          w2.push(0.03 * H * (1 - 0.5 * u2));
+        }
+        rb.build(c2, [0, 0, 1], w2, S);
+      });
+    } else this.hair.build(add3(hc, [-0.04 * H, 0, 0]), add3(hc, [-0.048 * H, -0.055 * H, 0]), 0.052 * H, 1, 1, 1, S);
+  }
+}
+
+// ---------- world
+class World {
+  constructor() {
+    const rnd = mulberry(21);
+    this.cone = new Lathe(12, 38, u => (1 - u) * (1 + 0.08 * Math.sin(14 * u)), "pine", 200, null,
+      (u, th) => u > 0.42 + 0.22 * Math.sin(5 * th + 1.7) * 0.5 + 0.1 ? M.snowcap : M.pine);
+    this.trunk = new Lathe(6, 10, () => 1, "iron", 201);
+    this.pole = new Lathe(70, 10, u => 1 - 0.3 * u, "iron", 202);
+    this.bulb = new Lathe(10, 18, ell, "lamp", 203);
+    this.trees = [];
+    [[4.6, 3, 0], [7.2, 3, 1.4], [10, 4, 0.7], [-5.5, 6, 2]].forEach(([z, step, off], row) => {
+      for (let k = 0; k < Math.floor(SPAN / step); k++)
+        this.trees.push([off + k * step + (rnd() * 1 - 0.5), z + (rnd() * 1 - 0.5), (4.2 + rnd() * 2.2) * (1 + 0.1 * row)]);
+    });
+    this.lamps = [[0, 3.0], [SPAN / 2, 3.0]];
+  }
+  wrapx(xb, tg) { return ((((xb - SPEED * tg + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2; }
+  lampXs(tg) { return this.lamps.map(l => this.wrapx(l[0], tg)); }
+  build(tg, S) {
+    const put = (lat, p0, p1, R, f) => { const o = S.n; lat.build(p0, p1, R, 1, 1, 1, S); S.lum.fill(f, o, S.n); };
+    for (const [xb, z, h] of this.trees) {
+      const x = this.wrapx(xb, tg); if (Math.abs(x) > 10.5) continue;
+      const f = clamp((10.5 - Math.abs(x)) / 3, 0, 1);
+      put(this.trunk, [x, 0, z], [x, 0.9, z], 0.13, f);
+      for (let i = 0; i < 3; i++) { const y0 = 0.55 + i * 0.27 * h; put(this.cone, [x, y0, z], [x, y0 + 0.46 * h, z], 0.46 * h * (0.36 - 0.07 * i), f); }
+    }
+    for (const [xb, z] of this.lamps) {
+      const x = this.wrapx(xb, tg); if (Math.abs(x) > 10.5) continue;
+      const f = clamp((10.5 - Math.abs(x)) / 3, 0, 1);
+      put(this.pole, [x, 0, z], [x, 4.1, z], 0.11, f);
+      put(this.bulb, [x, 3.95, z], [x, 4.55, z], 0.30, f);
+    }
+  }
+}
+
+// ---------- snow
+const NFLAKE = 1100, fr = mulberry(9), FL = { x: [], z: [], y0: [], n: [], k: [], ph: [], r: [] };
+for (let i = 0; i < NFLAKE; i++) { FL.x.push(-5.5 + 11 * fr()); FL.z.push(-5.2 + 14.2 * fr()); FL.y0.push(fr()); FL.n.push(fr() < 0.5 ? 2 : 3); FL.k.push(1 + Math.floor(fr() * 3)); FL.ph.push(TAU * fr()); FL.r.push(fr()); }
+const FL_TOP = 7.2;
+
+// ---------- ground rays (static per cell)
+const NC = GW * GH, XC_G = new Float32Array(NC), ZUN_G = new Float32Array(NC), ZC_G = new Float32Array(NC), G_OK = new Uint8Array(NC);
+for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+  const i = gy * GW + gx, sx = OX + (gx + 0.5) * CELL, sy = OY + (gy + 0.5) * CELL;
+  const a = (SCREEN_CY - sy) / FOCAL, den = a * CP - SP;
+  if (den < -2e-3) {
+    const zc = -(CAM_D * SP + CENTER_Y) / den;
+    if (zc < 70) {
+      G_OK[i] = 1; ZC_G[i] = zc; XC_G[i] = (sx - W / 2) / FOCAL * zc;
+      const pcy = a * zc + CENTER_Y * CP, pcz = zc - CAM_D - CENTER_Y * SP; ZUN_G[i] = pcy * SP + pcz * CP;
+    }
+  }
+}
+const RAY_K = 16, RAY_IDX = [], RAY_W = [];
+for (let k = 0; k < RAY_K; k++) {
+  const f = k * 0.04, idx = new Int32Array(NC);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const sx = Math.round(gx + (GW * 0.22 - gx) * f), sy = Math.round(gy + (GH * 0.08 - gy) * f);
+    idx[gy * GW + gx] = (sx >= 0 && sx < GW && sy >= 0 && sy < GH) ? sy * GW + sx : NC;
+  }
+  RAY_IDX.push(idx); RAY_W.push(Math.pow(0.92, k) / 5);
+}
+
+// ---------- renderer
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+cv.width = W; cv.height = H;
+const bg = document.createElement("canvas"); bg.width = W; bg.height = H;
+(function makeBg() {
+  const g = bg.getContext("2d"), img = g.createImageData(W, H), d = img.data, hy = SCREEN_CY - FOCAL * Math.tan(PITCH);
+  const mx = W * 0.22, my = H * 0.17, rnd = mulberry(4), buf = new Float32Array(W * H * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r, gg, b;
+    if (y < hy) { const t = Math.pow(clamp(y / hy, 0, 1), 1.6); r = 4 + 30 * t; gg = 8 + 42 * t; b = 24 + 74 * t; }
+    else { const q = clamp((y - hy) / (H - hy), 0, 1); r = 22 - 14 * q; gg = 36 - 22 * q; b = 70 - 40 * q; }
+    const dd = Math.hypot(x - mx, y - my), h1 = Math.exp(-((dd / 210) ** 2)) * 55, h2 = Math.exp(-((dd / 70) ** 2)) * 90;
+    r += h1 * 0.55 + h2 * 0.8; gg += h1 * 0.7 + h2 * 0.88; b += h1 + h2;
+    const disc = clamp((64 - dd) / 3, 0, 1);
+    if (disc > 0) {
+      const cr = 1 - 0.07 * (Math.exp(-(((x - mx + 18) ** 2 + (y - my - 10) ** 2) / 260)) + 1.4 * Math.exp(-(((x - mx - 22) ** 2 + (y - my + 14) ** 2) / 120)) + Math.exp(-(((x - mx - 8) ** 2 + (y - my - 28) ** 2) / 90)));
+      r = r * (1 - disc) + disc * 236 * cr; gg = gg * (1 - disc) + disc * 240 * cr; b = b * (1 - disc) + disc * 255 * cr;
+    }
+    const k = (y * W + x) * 3; buf[k] = r; buf[k + 1] = gg; buf[k + 2] = b;
+  }
+  for (let s = 0; s < 170; s++) {
+    const sx = Math.floor(rnd() * W), sy = Math.floor(rnd() * hy * 0.92), v = (70 + rnd() * 130) * (0.5 + rnd() * 0.5);
+    if (Math.hypot(sx - mx, sy - my) < 120) continue;
+    for (let a = 0; a < 2; a++) for (let b2 = 0; b2 < 2; b2++) { const k = ((sy + a) * W + sx + b2) * 3; buf[k] += v; buf[k + 1] += v; buf[k + 2] += v; }
+  }
+  for (let s = 0; s < 26; s++) {
+    const bx = rnd() * W, by = hy + (rnd() * 40 - 14), br = 6 + rnd() * 9, warm = rnd() < 0.7, k0 = 0.18 + rnd() * 0.22;
+    const col = warm ? [255 * k0, 190 * k0, 110 * k0] : [35, 47, 64];
+    for (let y = Math.max(0, Math.floor(by - br * 3)); y < Math.min(H, by + br * 3); y++) for (let x = Math.max(0, Math.floor(bx - br * 3)); x < Math.min(W, bx + br * 3); x++) {
+      const e = Math.exp(-Math.pow(Math.hypot(x - bx, y - by) / br, 3)), k = (y * W + x) * 3; buf[k] += col[0] * e; buf[k + 1] += col[1] * e; buf[k + 2] += col[2] * e;
+    }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const vig = 1 - 0.38 * Math.pow(clamp(Math.hypot((x - W / 2) / W, (y - H / 2) / H * 0.8) * 1.5, 0, 1), 2), k = (y * W + x) * 3, o = (y * W + x) * 4, dth = (rnd() - 0.5) * 3;
+    d[o] = clamp(buf[k] * vig + dth, 0, 255); d[o + 1] = clamp(buf[k + 1] * vig + dth, 0, 255); d[o + 2] = clamp(buf[k + 2] * vig + dth, 0, 255); d[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+})();
+
+const glyphCache = new Map();
+const GS = CELL + 6;
+function glyph(c, mat, lev) {
+  const key = c + "|" + mat + "|" + lev; let g = glyphCache.get(key);
+  if (!g) {
+    g = document.createElement("canvas"); g.width = GS; g.height = GS;
+    const x = g.getContext("2d"); x.font = `bold ${FONT_PX}px "DejaVu Sans Mono", Consolas, Menlo, "Segoe UI", "Noto Sans", monospace`;
+    x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = PAL[mat][lev]; x.fillText(c, GS / 2, GS / 2 + 1);
+    glyphCache.set(key, g);
+  }
+  return g;
+}
+
+const people = [new Person("girl", 0), new Person("boy", 1)];
+const world = new World();
+const S = new SceneBuf(90000);
+let PERSON_N = 0, scat = null, delay = null;
+const glow = document.createElement("canvas"); glow.width = GW; glow.height = GH;
+const glowCtx = glow.getContext("2d"), glowImg = glowCtx.createImageData(GW, GH);
+const zbuf = new Float32Array(NC), win = new Int32Array(NC);
+
+function render(t) {
+  const tg = t - INTRO, w = OMEGA * tg;
+  const yaw = 0.86 + 0.30 * Math.sin(TAU * tg / LOOP), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  // --- scene
+  S.reset();
+  const hand = [0.06 + 0.11 * Math.sin(w + 0.5), 1.50 + 0.03 * Math.cos(2 * w), 0];
+  people.forEach(p => p.build(tg, hand, S));
+  const np = S.n;
+  if (!scat || PERSON_N !== np) {
+    PERSON_N = np; const rnd = mulberry(8); scat = new Float32Array(np * 3); delay = new Float32Array(np);
+    for (let i = 0; i < np; i++) {
+      const g = () => { let u = 0; for (let k = 0; k < 6; k++) u += rnd(); return (u - 3) * 1.41; };
+      scat[i * 3] = g() * 1.8; scat[i * 3 + 1] = g() * 1.5 + 1.6; scat[i * 3 + 2] = g() * 1.8;
+    }
+    S.reset(); people.forEach(p => p.build(tg, hand, S));
+    for (let i = 0; i < np; i++) delay[i] = rnd() * 1.8 + 0.9 * (S.P[i * 3 + 1] / 3);
+  }
+  S.lum.fill(1, 0, np);
+  if (t < 3.8) for (let i = 0; i < np; i++) {
+    const g = smooth((t - 0.25 - delay[i]) / 1.5);
+    for (let c = 0; c < 3; c++) S.P[i * 3 + c] = scat[i * 3 + c] + (S.P[i * 3 + c] - scat[i * 3 + c]) * g;
+    S.lum[i] = Math.pow(g, 0.7);
+  }
+  world.build(tg, S);
+  const wf = smooth((t - 0.3) / 2.2);
+  for (let i = np; i < S.n; i++) S.lum[i] *= wf;
+
+  // --- project + z-buffer (nearest wins)
+  zbuf.fill(Infinity); win.fill(-1);
+  const { P, N, lum } = S, cpy = CP, spy = SP;
+  for (let i = 0; i < S.n; i++) {
+    if (lum[i] <= 0.01) continue;
+    const k = i * 3, px = P[k], py = P[k + 1], pz = P[k + 2];
+    const x = px * cy + pz * sy, z = -px * sy + pz * cy;
+    const pcy = py * cpy + z * spy, pcz = -py * spy + z * cpy;
+    const zc = pcz + CAM_D + CENTER_Y * spy; if (zc <= 0.5) continue;
+    const sx = W / 2 + FOCAL * x / zc, syy = SCREEN_CY - FOCAL * (pcy - CENTER_Y * cpy) / zc;
+    const gx = Math.floor((sx - OX) / CELL), gy = Math.floor((syy - OY) / CELL);
+    if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) continue;
+    const c = gy * GW + gx;
+    if (zc < zbuf[c]) { zbuf[c] = zc; win[c] = i; }
+  }
+  // --- shading of the visible cells
+  const D = new Float32Array(NC).fill(NaN), O = new Int16Array(NC).fill(-1), occ = new Float32Array(NC), Dz = new Float32Array(NC);
+  const cellMat = new Uint8Array(NC), cellCh = new Int16Array(NC), bb = new Float32Array(NC), twc = new Float32Array(NC);
+  for (let c = 0; c < NC; c++) {
+    const i = win[c]; if (i < 0) continue;
+    occ[c] = 1; D[c] = zbuf[c]; Dz[c] = zbuf[c]; O[c] = S.obj[i]; cellMat[c] = S.mat[i]; cellCh[c] = S.ch[i];
+    const k = i * 3, nx = N[k], ny = N[k + 1], nz = N[k + 2];
+    let a = nx * cy + nz * sy, bz = -nx * sy + nz * cy, cyN = ny * cpy + bz * spy, czN = -ny * spy + bz * cpy;   // normal into camera space
+    const sx = P[k] * cy + P[k + 2] * sy, z0 = -P[k] * sy + P[k + 2] * cy, py2 = P[k + 1] * cpy + z0 * spy, pz2 = -P[k + 1] * spy + z0 * cpy;
+    let vx = sx, vy = py2 - CENTER_Y * cpy, vz = pz2 + CAM_D + CENTER_Y * spy; const vl = Math.hypot(vx, vy, vz) || 1e-9; vx = -vx / vl; vy = -vy / vl; vz = -vz / vl;
+    if (a * vx + cyN * vy + czN * vz < 0) { a = -a; cyN = -cyN; czN = -czN; }
+    let hx = LIGHT[0] + vx, hy = LIGHT[1] + vy, hz = LIGHT[2] + vz; const hl = Math.hypot(hx, hy, hz) || 1e-9; hx /= hl; hy /= hl; hz /= hl;
+    const diff = clamp(a * LIGHT[0] + cyN * LIGHT[1] + czN * LIGHT[2], 0, 1), spec = Math.pow(clamp(a * hx + cyN * hy + czN * hz, 0, 1), 24);
+    bb[c] = 0.42 + 0.62 * diff + 0.45 * spec;
+  }
+  const bo = boxBlur(occ, GW, GH, 2), bD = boxBlur(Dz, GW, GH, 2);
+  const lampMap = new Float32Array(NC + 1), capMap = new Float32Array(NC + 1);
+  for (let c = 0; c < NC; c++) {
+    if (win[c] < 0) continue;
+    const m = cellMat[c], lampy = m === M.lamp;
+    let b = bb[c];
+    if (lampy) b = 1;
+    else {
+      const ao = clamp(1 - 1.4 * Math.max(0, D[c] - bD[c] / Math.max(bo[c], 1e-6)), 0.55, 1);
+      let edge = 1; const gx = c % GW, gy = (c / GW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = gx + dx, ny = gy + dy; if (nx < 0 || nx >= GW || ny < 0 || ny >= GH) continue;
+        const cn = ny * GW + nx, Dn = D[cn]; if (isNaN(Dn)) continue;
+        if (Dn < D[c] - 0.04 && (O[cn] !== O[c] || D[c] - Dn > 0.12)) edge = 0.5;
+      }
+      b = b * ao * edge * clamp(1 - 0.035 * (D[c] - CAM_D), 0.55, 1.1);
+    }
+    b *= S.lum[win[c]];
+    if (m === M.snowcap || m === M.pom) b *= 1 + 0.4 * Math.pow(Math.max(0, Math.sin(TAU * (tg / LOOP * 3 + (c * 0.618) % 1))), 30);
+    bb[c] = b;
+    if (lampy) lampMap[c] = 1; else if (m === M.snowcap || m === M.pom) capMap[c] = clamp(b - 0.4, 0, 1);
+  }
+
+  // --- ground
+  const scroll = SPEED * tg, half = GAIT / 2, nb = Math.floor((tg - GAIT / 4) / half), prints = [];
+  for (let m = 0; m < 11; m++) {
+    const ns = nb - m, age = tg - (GAIT / 4 + ns * half), xw = 0.55 - SPEED * age, zs = (((ns % 2) + 2) % 2 === 0) ? -1 : 1;
+    const str = 0.55 * Math.max(0, 1 - age / (10.5 * half)) * Math.min(1, age / 0.25);
+    for (const p of people) prints.push([xw, p.s.z0 + zs * 0.052 * p.H, str]);
+  }
+  const lampX = world.lampXs(tg), gb = new Float32Array(NC), gm = new Uint8Array(NC);
+  for (let c = 0; c < NC; c++) {
+    if (!G_OK[c] || win[c] >= 0) continue;
+    const xc = XC_G[c], zu = ZUN_G[c], Px = xc * cy - zu * sy, Pz = xc * sy + zu * cy;
+    const gi = ((Math.floor((Px + scroll) / LATTICE) % NLAT) + NLAT) % NLAT, gj = Math.floor(Pz / LATTICE), nz = hash2(gi, gj);
+    const und = Math.sin(TAU * 5 * (Px + scroll) / SPAN + 0.8 * Math.cos(Pz * 0.7)) * Math.cos(Pz * 0.55 + 0.4);
+    let b = 0.62 + 0.18 * nz + 0.07 * und; b *= 1 - 0.14 * Math.exp(-Math.pow(Pz / 2.3, 4));
+    let pr = 1; for (const [xw, zf, str] of prints) { const dd = ((Px - xw) / 0.32) ** 2 + ((Pz - zf) / 0.11) ** 2; if (dd < 9) pr -= str * Math.exp(-dd); }
+    b *= clamp(pr, 0.3, 1);
+    for (const p of people) b *= 1 - 0.55 * Math.exp(-(((Px + 0.05) / 0.75) ** 2 + ((Pz - p.s.z0) / 0.4) ** 2));
+    let pool = 0; for (const lx of lampX) pool += Math.exp(-((Px - lx) ** 2 + (Pz - 3) ** 2) / (2 * 2.6 * 2.6));
+    pool = Math.min(pool, 1) * wf;
+    const spark = nz > 0.955 ? 0.30 + 0.45 * (0.5 + 0.5 * Math.sin(tg * 7 + nz * 60)) : 0;
+    gb[c] = (b + 0.55 * pool + spark) * Math.exp(-ZC_G[c] / 30) * wf; gm[c] = pool > 0.2 ? M.snowwarm : M.snow;
+  }
+
+  // --- background + glow
+  ctx.globalCompositeOperation = "source-over"; ctx.drawImage(bg, 0, 0);
+  const rays = new Float32Array(NC);
+  for (let k = 0; k < RAY_K; k++) { const idx = RAY_IDX[k], wk = RAY_W[k]; for (let c = 0; c < NC; c++) rays[c] += wk * capMap[idx[c]]; }
+  const rb = boxBlur(rays, GW, GH, 1), g1 = boxBlur(lampMap.subarray(0, NC), GW, GH, 3), g2 = boxBlur(lampMap.subarray(0, NC), GW, GH, 8), gd = glowImg.data;
+  for (let c = 0; c < NC; c++) {
+    const o = c * 4;
+    gd[o] = clamp((rb[c] * 150 + g1[c] * 255 + g2[c] * 255 * 0.7) * wf, 0, 255); gd[o + 1] = clamp((rb[c] * 165 + g1[c] * 175 + g2[c] * 150 * 0.7) * wf, 0, 255);
+    gd[o + 2] = clamp((rb[c] * 210 + g1[c] * 90 + g2[c] * 70 * 0.7) * wf, 0, 255); gd[o + 3] = 255;
+  }
+  glowCtx.putImageData(glowImg, 0, 0);
+  ctx.globalCompositeOperation = "lighter"; ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(glow, 0, 0, GW, GH, OX, OY, GW * CELL, GH * CELL);
+  ctx.globalCompositeOperation = "source-over";
+
+  // --- tokens
+  for (let c = 0; c < NC; c++) {
+    let m, b, ch = -1;
+    if (win[c] >= 0) { m = cellMat[c]; b = bb[c]; ch = cellCh[c]; } else if (G_OK[c] && gb[c] > 0) { m = gm[c]; b = gb[c]; } else continue;
+    const tf = TEXTFROM[m], lev = clamp(Math.floor(Math.pow(clamp(b, 0, 1.3) / 0.95, 0.85) * LEVELS), 0, LEVELS - 1);
+    let chr;
+    if (tf < 9 && b >= tf && ch >= 0) chr = CHARS[ch];
+    else { const r = RAMPS[m], ri = Math.floor((tf >= 9 ? clamp(b, 0, 0.999) : clamp(b / tf, 0, 0.999)) * r.length); chr = r[ri]; }
+    if (chr === " ") continue;
+    ctx.drawImage(glyph(chr, m, lev), OX + (c % GW) * CELL - 3, OY + ((c / GW) | 0) * CELL - 3);
+  }
+  // --- falling snow (z-tested)
+  const nvis = Math.floor(NFLAKE * smooth((t - 0.2) / 2.5)), ang = TAU * tg / LOOP;
+  for (let i = 0; i < nvis; i++) {
+    const x = FL.x[i] + 0.4 * Math.sin(ang * FL.k[i] + FL.ph[i]), y = FL_TOP - (((FL.y0[i] + FL.n[i] * tg / LOOP) % 1 + 1) % 1) * FL_TOP, z = FL.z[i] + 0.25 * Math.cos(ang * FL.k[i] + FL.ph[i]);
+    const xx = x * cy + z * sy, zz = -x * sy + z * cy, pcy = y * cpy + zz * spy, pcz = -y * spy + zz * cpy, zc = pcz + CAM_D + CENTER_Y * spy;
+    if (zc < 1) continue;
+    const gx = Math.floor((W / 2 + FOCAL * xx / zc - OX) / CELL), gy = Math.floor((SCREEN_CY - FOCAL * (pcy - CENTER_Y * cpy) / zc - OY) / CELL);
+    if (gx < 0 || gx >= GW || gy < 0 || gy >= GH) continue;
+    const cd = zbuf[gy * GW + gx]; if (cd < zc) continue;
+    const near = CAM_D / zc, r = FL.r[i], lv = clamp(Math.floor((0.35 + 0.65 * r) * Math.min(1.25, near * 1.1) * (0.75 + 0.25 * Math.sin(tg * 5 + FL.ph[i] * 3)) * LEVELS), 1, LEVELS - 1);
+    const chr = zc < 7.5 ? (r > 0.5 ? "*" : "+") : (r > 0.6 ? "*" : (r > 0.3 ? "∙" : "·"));
+    ctx.drawImage(glyph(chr, M.flake, lv), OX + gx * CELL - 3, OY + gy * CELL - 3);
+  }
+  return t;
+}
+
+// ---------- music (rendered once offline, then looped)
+async function makeMusic(ac) {
+  const SR = ac.sampleRate, N = Math.floor(LOOP * SR), TAIL = Math.floor(3 * SR);
+  const oc = new OfflineAudioContext(2, N + TAIL, SR);
+  const bus = oc.createGain(), dry = oc.createGain(), wet = oc.createGain(), conv = oc.createConvolver();
+  dry.gain.value = 0.78; wet.gain.value = 0.55;
+  const irN = Math.floor(2.8 * SR), ir = oc.createBuffer(2, irN, SR), rnd = mulberry(2);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let e = 0; for (let i = 0; i < irN; i++) { const env = Math.exp(-i / (SR * 0.62)) * Math.min(1, i / (0.03 * SR)); d[i] = (rnd() + rnd() + rnd() - 1.5) * env; e += d[i] * d[i]; } const k = 1 / Math.sqrt(e); for (let i = 0; i < irN; i++) d[i] *= k * 8; }
+  conv.buffer = ir; bus.connect(dry); bus.connect(conv); conv.connect(wet); dry.connect(oc.destination); wet.connect(oc.destination);
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  function out(pan) { const p = oc.createStereoPanner(); p.pan.value = pan * 2 - 1; p.connect(bus); return p; }
+  function piano(m, st, dur, vel, pan) {
+    const f = mf(m), tau1 = clamp(3.4 * Math.pow(130 / f, 0.45), 0.9, 4.2), env = oc.createGain(), o = out(pan);
+    env.gain.setValueAtTime(0.0001, st); env.gain.linearRampToValueAtTime(1, st + 0.004); env.gain.setValueAtTime(1, st + dur); env.gain.setTargetAtTime(0, st + dur, 0.12);
+    env.connect(o);
+    for (let k = 1; k <= 10; k++) {
+      const fk = f * k * Math.sqrt(1 + 0.0004 * k * k); if (fk > 7500) break;
+      const os = oc.createOscillator(), g = oc.createGain();
+      os.frequency.value = fk; g.gain.setValueAtTime(vel / Math.pow(k, 1.15), st); g.gain.setTargetAtTime(0, st, tau1 / (1 + 0.55 * k) / 2.2);
+      os.connect(g); g.connect(env); os.start(st); os.stop(st + dur + 1.6);
+    }
+  }
+  function bell(m, st, vel, pan) {
+    const f = mf(m), o = out(pan);
+    [[1, 1, 1.5], [2.76, 0.45, 0.9], [5.4, 0.22, 0.5], [8.93, 0.1, 0.3]].forEach(([r, a, d]) => {
+      const os = oc.createOscillator(), g = oc.createGain(); os.frequency.value = f * r;
+      g.gain.setValueAtTime(vel * a, st); g.gain.setTargetAtTime(0, st, d / 2.2); os.connect(g); g.connect(o); os.start(st); os.stop(st + 2.4);
+    });
+  }
+  function pad(m, st, dur, vel, pan) {
+    const f = mf(m), env = oc.createGain(), o = out(pan);
+    env.gain.setValueAtTime(0.0001, st); env.gain.linearRampToValueAtTime(vel / 3, st + 0.9); env.gain.setValueAtTime(vel / 3, st + dur); env.gain.setTargetAtTime(0, st + dur, 0.25); env.connect(o);
+    [-0.003, 0, 0.003].forEach(dt => { const os = oc.createOscillator(); os.frequency.value = f * (1 + dt); os.connect(env); os.start(st); os.stop(st + dur + 1.6); });
+  }
+  const bar = LOOP / 8, e = bar / 8;
+  const CH = [[45, 52, 57, 60, 64], [41, 48, 53, 57, 60], [48, 55, 60, 64, 67], [43, 50, 55, 59, 62], [45, 52, 57, 60, 64], [41, 48, 53, 57, 60], [38, 45, 50, 53, 57], [40, 47, 52, 56, 59]];
+  const ARP = [0, 1, 2, 3, 4, 3, 2, 3];
+  const MEL = [[0, 0, 76, 3], [0, 3, 74, 1], [0, 4, 72, 4], [1, 0, 69, 2], [1, 2, 72, 2], [1, 4, 77, 3], [1, 7, 76, 1], [2, 0, 76, 3], [2, 3, 79, 1], [2, 4, 76, 2], [2, 6, 74, 2],
+    [3, 0, 74, 4], [3, 4, 71, 2], [3, 6, 74, 2], [4, 0, 76, 3], [4, 3, 81, 1], [4, 4, 79, 2], [4, 6, 76, 2], [5, 0, 77, 3], [5, 3, 76, 1], [5, 4, 72, 4],
+    [6, 0, 74, 2], [6, 2, 77, 2], [6, 4, 81, 3], [6, 7, 79, 1], [7, 0, 71, 3], [7, 3, 68, 1], [7, 4, 64, 4]];
+  for (let b = 0; b < 8; b++) {
+    const ch = CH[b];
+    pad(ch[1] + 12, b * bar, bar, 0.07, 0.35); pad(ch[3] + 12, b * bar, bar, 0.06, 0.65);
+    piano(ch[0], b * bar, bar * 0.95, 0.30, 0.4);
+    for (let i = 1; i < 8; i++) piano(ch[ARP[i]], b * bar + i * e, e * 1.6, 0.13 + 0.02 * (i % 2), 0.35 + 0.04 * i);
+  }
+  for (const [b, p, m, d] of MEL) piano(m, b * bar + p * e, d * e * 0.96, 0.34, 0.58);
+  const r5 = mulberry(5), pool = [1, 3, 5, 6, 7], notes = [88, 91, 93, 96];
+  for (let b = 0; b < 8; b++) { const a = pool.slice().sort(() => r5() - 0.5).slice(0, 2); a.forEach(p => bell(notes[Math.floor(r5() * 4)], b * bar + p * e, 0.045, 0.2 + 0.6 * r5())); }
+  const rendered = await oc.startRendering();
+  const buf = ac.createBuffer(2, N, SR); let peak = 0;
+  for (let c = 0; c < 2; c++) {
+    const src = rendered.getChannelData(c), dst = buf.getChannelData(c);
+    for (let i = 0; i < N; i++) { dst[i] = src[i] + (i < TAIL ? src[N + i] : 0); peak = Math.max(peak, Math.abs(dst[i])); }
+  }
+  const k = 0.82 / (peak || 1); for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < N; i++) d[i] *= k; }
+  return buf;
+}
+
+// ---------- app
+const hint = document.getElementById("hint"), title = document.getElementById("title"), bm = document.getElementById("bm"), br = document.getElementById("br");
+let started = false, paused = false, muted = false, t0 = 0, tAcc = 0, last = 0, ac = null, gain = null, src = null, musicBuf = null;
+function startAudio() {
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    gain = ac.createGain(); gain.gain.value = 0.9; gain.connect(ac.destination);
+    makeMusic(ac).then(buf => { musicBuf = buf; playMusic(); }).catch(() => {});
+  } catch (e) { ac = null; }
+}
+function playMusic() {
+  if (!ac || !musicBuf) return;
+  if (src) { try { src.stop(); } catch (e) {} }
+  src = ac.createBufferSource(); src.buffer = musicBuf; src.loop = true; src.connect(gain);
+  src.start(0, ((tAcc >= INTRO ? INTRO + ((tAcc - INTRO) % LOOP) : tAcc)) % LOOP);
+}
+function begin() {
+  if (started) return; started = true; hint.style.display = "none"; tAcc = 0; last = performance.now(); startAudio(); bm.style.display = br.style.display = "block";
+}
+function restart() { tAcc = 0; if (src) playMusic(); }
+function setPause(p) { paused = p; if (ac) p ? ac.suspend() : ac.resume(); }
+document.addEventListener("pointerdown", e => { if (e.target === bm || e.target === br) return; if (!started) begin(); });
+document.addEventListener("keydown", e => {
+  if (!started) { begin(); return; }
+  if (e.key === " ") { setPause(!paused); e.preventDefault(); }
+  else if (e.key === "r" || e.key === "R") restart();
+  else if (e.key === "m" || e.key === "M") toggleMute();
+});
+function toggleMute() { muted = !muted; if (gain) gain.gain.value = muted ? 0 : 0.9; bm.textContent = muted ? "♪ kapalı" : "♪ açık"; }
+bm.onclick = toggleMute; br.onclick = restart;
+function fit() { const s = Math.min(innerWidth / W, innerHeight / H); cv.style.width = W * s + "px"; cv.style.height = H * s + "px"; title.style.fontSize = 62 * s + "px"; title.style.top = H * 0.055 * s + "px"; title.querySelector("small").style.fontSize = 24 * s + "px"; title.style.width = W * s + "px"; }
+addEventListener("resize", fit); fit();
+function frame(now) {
+  if (started && !paused) { tAcc += Math.min((now - last) / 1000, 0.1); }
+  last = now;
+  const tt = tAcc < INTRO ? tAcc : INTRO + ((tAcc - INTRO) % LOOP);
+  render(tt);
+  title.style.opacity = String(smooth((tt - 0.6) / 1.6));
+  requestAnimationFrame(frame);
+}
+const dbg = new URLSearchParams(location.search).get("t");
+if (new URLSearchParams(location.search).has("bench")) { render(8); const a = performance.now(); for (let i = 0; i < 20; i++) render(8 + i / 30); document.title = "ms:" + ((performance.now() - a) / 20).toFixed(1); }
+if (dbg !== null) { started = true; paused = true; tAcc = +dbg; hint.style.display = "none"; render(tAcc); title.style.opacity = "1"; document.title = "done"; }
+else requestAnimationFrame(frame);
+})();
+
+</script></body></html>
