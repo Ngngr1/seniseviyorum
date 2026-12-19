@@ -486,6 +486,7 @@ requestAnimationFrame(frameLoop);
       master.connect(ac.destination); master.connect(conv); conv.connect(wet); wet.connect(ac.destination);
     }
     ac.resume();
+    try { const sb = ac.createBuffer(1, 1, 22050), ss = ac.createBufferSource(); ss.buffer = sb; ss.connect(ac.destination); ss.start(0); } catch (e) {}
     next = ac.currentTime + 0.15; bar = 0;
     master.gain.cancelScheduledValues(ac.currentTime);
     master.gain.setValueAtTime(0.0001, ac.currentTime);
@@ -502,8 +503,8 @@ requestAnimationFrame(frameLoop);
   btn.addEventListener("click", e => { e.stopPropagation(); on ? stop() : start(); });
   let userOff = false;
   btn.addEventListener("click", () => { userOff = !on; });
-  const first = () => { if (!on && !userOff) { window.__musicJustStarted = true; start(); } removeEventListener("pointerdown", first); };
-  addEventListener("pointerdown", e => { if (e.target !== btn) first(); });
+  const first = () => { if (!on && !userOff) { window.__musicJustStarted = true; start(); } };
+  ["pointerup", "click", "touchend", "keydown"].forEach(ev => addEventListener(ev, e => { if (e.target !== btn) first(); }));
   document.addEventListener("visibilitychange", () => { if (ac) document.hidden ? ac.suspend() : (on && ac.resume()); });
 })();
 </script>
